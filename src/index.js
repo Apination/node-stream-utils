@@ -219,9 +219,12 @@ exports.createWriteArrayStream = function createWriteArrayStream(url, cb, throwE
 };
 
 /**
- * Reads JSON from a given file:// or s3:// source
+ * Reads a file:// or s3:// source to its end and parses it as JSON.
+ * Rejects with the stream's own error when the source cannot be read, and with an
+ * Error naming the source and the bytes read, the parser's error as its `cause`,
+ * when the body is not valid JSON - an empty or cut-short body included.
  * @param	{string}	url	Remote source location in format s3:// or file://
- * @return	{Promise<String>}
+ * @return	{Promise<any>}	The parsed JSON value
  */
 exports.loadJson = function loadJson(url) {
 	if (typeof url !== 'string' || !url.length) throw new TypeError('url argument must be a non-empty String');
@@ -240,7 +243,16 @@ exports.loadJson = function loadJson(url) {
 		});
 
 		stream.on('end', () => {
-			resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+			const body = Buffer.concat(chunks);
+
+			// A throw from a stream handler escapes the promise and crashes the process,
+			// so a body that is not valid JSON rejects instead.
+			try {
+				resolve(JSON.parse(body.toString('utf8')));
+			}
+			catch (parseError) {
+				reject(new Error(`${url} is not valid JSON (${body.length} bytes read): ${parseError.message}`, { cause: parseError }));
+			}
 		});
 	});
 };
