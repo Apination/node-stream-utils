@@ -5,21 +5,26 @@ const aws = require('aws-sdk');
 const expect = require('chai').expect;
 
 // Stub aws.S3 so loadJson runs offline: getObject serves the JSON stored under
-// "<bucket>/<key>" and records every request, so a test can assert which
-// settings were downloaded and which were left alone.
+// "<bucket>/<key>", or the raw text in s3RawBodies under the same key, and records
+// every request, so a test can assert which settings were downloaded and which
+// were left alone.
 const originalS3 = aws.S3;
 let s3Objects;
+let s3RawBodies;
 let getObjectCalls;
 
 function installS3Stub() {
 	s3Objects = {};
+	s3RawBodies = {};
 	getObjectCalls = [];
 	aws.S3 = function S3Stub() {
 		return {
 			getObject(params) {
 				getObjectCalls.push(params);
 
-				const body = JSON.stringify(s3Objects[`${params.Bucket}/${params.Key}`]);
+				const objectKey = `${params.Bucket}/${params.Key}`;
+
+				const body = objectKey in s3RawBodies ? s3RawBodies[objectKey] : JSON.stringify(s3Objects[objectKey]);
 
 				return { createReadStream: () => Readable.from([Buffer.from(body)]) };
 			}
@@ -75,6 +80,27 @@ describe('loadRemoteResources()', () => {
 		const resolved = await utils.loadRemoteResources({ agents: 's3://test-bucket/settings/agents.json' }, ['agents']);
 
 		expect(resolved).to.deep.equal({ agents: [{ id: 'agent-1' }] });
+	});
+
+	// An example of a settings file cut short in the middle of a string value.
+	it('should reject, naming the file, when one referenced file is not valid JSON', async () => {
+		s3Objects['test-bucket/settings/mapping.json'] = { status: 'Closed' };
+
+		s3RawBodies['test-bucket/settings/agents.json'] = '[{"id":"agent-';
+
+		const loading = utils.loadRemoteResources(
+			{
+				mapping: { $src: 's3://test-bucket/settings/mapping.json' },
+				agents: { $src: 's3://test-bucket/settings/agents.json' }
+			},
+			['mapping', 'agents']
+		);
+
+		const error = await loading.then(() => null, rejection => rejection);
+
+		expect(error).to.be.instanceOf(Error);
+
+		expect(error.message).to.match(/^s3:\/\/test-bucket\/settings\/agents\.json is not valid JSON \(14 bytes read\): /);
 	});
 
 	it('should leave settings that are not remote resources unchanged without downloading', async () => {
