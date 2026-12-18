@@ -47,6 +47,18 @@ describe('loadJson() invalid body', () => {
 		expect(error.message).to.be.oneOf([`${prefix}SyntaxError at position 18`, `${prefix}SyntaxError`]);
 	});
 
+	it('should count bytes, not characters, for a cut-short body with multi-byte characters', async () => {
+		fs.writeFileSync(filePath, '{"a":"привіт');
+
+		const url = `file://${filePath}`;
+
+		const error = await captureRejection(utils.loadJson(url));
+
+		const prefix = `${url} is not valid JSON (18 bytes read): `;
+
+		expect(error.message).to.be.oneOf([`${prefix}SyntaxError at position 12`, `${prefix}SyntaxError`]);
+	});
+
 	it('should name the position the parser reports for a character after the JSON value', async () => {
 		fs.writeFileSync(filePath, '{"a":1}x');
 

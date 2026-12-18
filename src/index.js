@@ -223,10 +223,10 @@ exports.createWriteArrayStream = function createWriteArrayStream(url, cb, throwE
 
 /**
  * Reads a file:// or s3:// source to its end and parses it as JSON.
- * Rejects with the stream's own error when the source cannot be read, and with an
- * Error naming the source, the bytes read and the parser's error name and position
- * when the body is not valid JSON - an empty or cut-short body included. The error
- * carries no part of the body.
+ * Rejects with the stream's own error when the source cannot be read. When the body
+ * is not valid JSON - an empty or cut-short body included - rejects with an Error
+ * naming the source, the bytes read, the parser's error name and, when the parser
+ * reports one, the position. The error carries no part of the body.
  * @param	{string}	url	Remote source location in format s3:// or file://
  * @return	{Promise<any>}	The parsed JSON value
  */
