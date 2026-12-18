@@ -13,6 +13,9 @@ const RX_FILE = /^file:\/\/(.+)$/;
 const RX_RANGE = /[?&]offset=\d+&length=\d+$/i;
 const RX_DASHES = /-/g;
 const OBJECT_SOURCE_KEY = '$src';
+// A JSON.parse message ends either in the error position or in a quote of the parsed text,
+// so a position is read only from the very end of the message.
+const RX_JSON_ERROR_POSITION = / at position (\d+)(?: \(line \d+ column \d+\))?$/;
 
 /**
  * Creates a text read stream for a given url
@@ -221,8 +224,9 @@ exports.createWriteArrayStream = function createWriteArrayStream(url, cb, throwE
 /**
  * Reads a file:// or s3:// source to its end and parses it as JSON.
  * Rejects with the stream's own error when the source cannot be read, and with an
- * Error naming the source and the bytes read, the parser's error as its `cause`,
- * when the body is not valid JSON - an empty or cut-short body included.
+ * Error naming the source, the bytes read and the parser's error name and position
+ * when the body is not valid JSON - an empty or cut-short body included. The error
+ * carries no part of the body.
  * @param	{string}	url	Remote source location in format s3:// or file://
  * @return	{Promise<any>}	The parsed JSON value
  */
@@ -251,7 +255,12 @@ exports.loadJson = function loadJson(url) {
 				resolve(JSON.parse(body.toString('utf8')));
 			}
 			catch (parseError) {
-				reject(new Error(`${url} is not valid JSON (${body.length} bytes read): ${parseError.message}`, { cause: parseError }));
+				// The parser's message and the parser's error may quote the body, so neither goes into the rejection.
+				const positionMatch = RX_JSON_ERROR_POSITION.exec(parseError.message);
+
+				const detail = positionMatch ? `${parseError.name} at position ${positionMatch[1]}` : parseError.name;
+
+				reject(new Error(`${url} is not valid JSON (${body.length} bytes read): ${detail}`));
 			}
 		});
 	});
