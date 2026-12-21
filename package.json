@@ -1,6 +1,6 @@
 {
   "name": "apination-stream-utils",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "description": "Stream reading, parsing and writing utils",
   "main": "index.js",
   "scripts": {
