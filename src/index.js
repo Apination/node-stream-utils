@@ -196,6 +196,22 @@ exports.createWriteStream = function createWriteStream(destination, cb, throwErr
 
 	let isUploadSettled = false;
 
+	// A Body failure reaches cb as this stream's own 'error' event, and ManagedUpload, listening after this
+	// one, then calls back with the same error. Settling the upload here keeps that call from emitting it again.
+	if (throwError) {
+		passThroughStream.once('error', bodyError => {
+			if (isUploadSettled) return;
+
+			isUploadSettled = true;
+
+			passThroughStream.writing = false;
+
+			debug(`${uploadingTo} upload failed`);
+
+			debug(bodyError);
+		});
+	}
+
 	s3.upload(params, uploadOptions, function (err, data) {
 		// ManagedUpload listens for 'error' on its Body and calls back again with that error,
 		// so only the first call settles the upload.

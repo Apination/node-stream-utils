@@ -277,4 +277,76 @@ describe('createWriteStream() upload failure through the aws-sdk ManagedUpload',
 
 		stream.end('payload');
 	});
+
+	it('should call cb once with the Body error and emit no wrapped error when throwError is true', done => {
+		const bodyFailure = new Error('example body failure');
+
+		const cbCalls = [];
+
+		const stream = utils.createWriteStream(DESTINATION, recordCalls(cbCalls), true);
+
+		const streamErrors = [];
+
+		stream.on('error', recordCalls(streamErrors));
+
+		stream.destroy(bodyFailure);
+
+		setTimeout(() => {
+			expect(cbCalls).to.deep.equal([[bodyFailure]]);
+
+			expect(streamErrors).to.deep.equal([[bodyFailure]]);
+
+			expect(stream.writing).to.equal(false);
+
+			done();
+		}, 50);
+	});
+
+	it('should still call cb for the Body error and for the ManagedUpload callback when throwError is false', done => {
+		const bodyFailure = new Error('example body failure');
+
+		const cbCalls = [];
+
+		const stream = utils.createWriteStream(DESTINATION, recordCalls(cbCalls));
+
+		stream.destroy(bodyFailure);
+
+		setTimeout(() => {
+			expect(cbCalls).to.deep.equal([[bodyFailure], [bodyFailure, undefined]]);
+
+			expect(stream.writing).to.equal(false);
+
+			done();
+		}, 50);
+	});
+
+	it('should forward a Body error once to the stream createWriteArrayStream returns when throwError is true', done => {
+		const bodyFailure = new Error('example body failure');
+
+		const uploadBodies = [];
+
+		aws.S3.ManagedUpload = function RecordedManagedUpload(options) {
+			uploadBodies.push(options.params.Body);
+
+			return new originalS3.ManagedUpload(options);
+		};
+
+		const cbCalls = [];
+
+		const stream = utils.createWriteArrayStream(DESTINATION, recordCalls(cbCalls), true);
+
+		const streamErrors = [];
+
+		stream.on('error', recordCalls(streamErrors));
+
+		uploadBodies[0].destroy(bodyFailure);
+
+		setTimeout(() => {
+			expect(streamErrors).to.deep.equal([[bodyFailure]]);
+
+			expect(cbCalls).to.deep.equal([[bodyFailure]]);
+
+			done();
+		}, 50);
+	});
 });
