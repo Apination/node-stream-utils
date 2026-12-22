@@ -133,11 +133,25 @@ exports.createReadArrayStream = function createReadArrayStream(source) {
 };
 
 /**
+ * Wraps an S3 upload failure in an Error whose message names the destination and keeps
+ * the original message, with the original `code` copied and the original error as `cause`.
+ */
+function wrapUploadError(uploadError, uploadingTo) {
+	return Object.assign(
+		new Error(`${uploadingTo} upload failed: ${uploadError.message}`),
+		{ code: uploadError.code, cause: uploadError }
+	);
+}
+
+/**
  * Creates a text write stream for a given url
  *
  * @param	{{bucketName: string, keyPrefix: string}|string}	destination	Where the data should be uploaded to
  * @param 	{Function}	cb	Callback to execute when the upload if complete
- * @param	{boolean}	[throwError=false]	Re-throw upload errors instead of swallowing them
+ * @param	{boolean}	[throwError=false]	When true, an upload failure is emitted as an 'error' event on the
+ *						returned stream - an Error naming the s3:// destination, with the original message, `code`
+ *						and `cause` - and cb receives that error once, as the listener of that event. The caller
+ *						must listen for 'error' or pass cb. When false, the failure reaches only cb, unwrapped.
  * @param	{object}	[uploadOptions={}]	Options forwarded to S3 ManagedUpload (e.g. { partSize, queueSize }).
  *						Defaults to an empty object, which preserves the previous SDK defaults.
  * @return	{object}	Writable stream
@@ -180,13 +194,41 @@ exports.createWriteStream = function createWriteStream(destination, cb, throwErr
 
 	// console.log(passThroughStream)
 
+	let isUploadSettled = false;
+
+	// A Body failure reaches cb as this stream's own 'error' event, and ManagedUpload, listening after this
+	// one, then calls back with the same error. Settling the upload here keeps that call from emitting it again.
+	if (throwError) {
+		passThroughStream.once('error', bodyError => {
+			if (isUploadSettled) return;
+
+			isUploadSettled = true;
+
+			passThroughStream.writing = false;
+
+			debug(`${uploadingTo} upload failed`);
+
+			debug(bodyError);
+		});
+	}
+
 	s3.upload(params, uploadOptions, function (err, data) {
+		// ManagedUpload listens for 'error' on its Body and calls back again with that error,
+		// so only the first call settles the upload.
+		if (isUploadSettled) return;
+
+		isUploadSettled = true;
+
 		passThroughStream.writing = false
 		if (err) {
 			debug(`${uploadingTo} upload failed`);
 			debug(err);
 			if (throwError) {
-				throw err
+				// The Body has usually ended, and so been destroyed, by the time the upload fails, and
+				// destroy(err) on a destroyed stream drops the error, so it is emitted instead.
+				passThroughStream.emit('error', wrapUploadError(err, uploadingTo));
+
+				return;
 			}
 		}
 		else {
@@ -204,7 +246,9 @@ exports.createWriteStream = function createWriteStream(destination, cb, throwErr
  * Creates an object write stream for a given url
  * @param	{string}	url	Where the data should be uploaded to
  * @param 	{Function}	cb	Callback to execute when the upload if complete
- * @param	{boolean}	[throwError=false]	Re-throw upload errors instead of swallowing them
+ * @param	{boolean}	[throwError=false]	When true, the upload failure createWriteStream emits is also emitted
+ *						as an 'error' event on the returned stream, so the caller must listen for it there; cb
+ *						still receives it once. When false, the failure reaches only cb, unwrapped.
  * @param	{object}	[uploadOptions={}]	Options forwarded to S3 ManagedUpload (e.g. { partSize, queueSize })
  * @return	{object}	Writable object stream
  */
@@ -212,6 +256,8 @@ exports.createWriteArrayStream = function createWriteArrayStream(url, cb, throwE
 	const stringify = JSONStream.stringify();
 	const writeStream = exports.createWriteStream(url, cb, throwError, uploadOptions)
 	stringify.pipe(writeStream);
+
+	if (throwError) writeStream.on('error', error => stringify.emit('error', error));
 
 	Object.defineProperty(
 		stringify,

@@ -89,6 +89,27 @@ utils.createWriteStream(destination, cb, false, { partSize: 5 * 1024 * 1024, que
 
 `createWriteArrayStream()` accepts the same optional `uploadOptions` argument.
 
+### Upload errors (`throwError`)
+
+By default (`throwError` false) an upload failure reaches only `cb`, as its first
+argument, and the returned stream emits no `'error'` for it.
+
+With `throwError` true the failure is emitted as an `'error'` event on the returned
+stream, and `cb`, when passed, receives that same error once. Listen for `'error'` or
+pass `cb`. The error names the destination and keeps the original: its message reads
+`s3://<bucket>/<key> upload failed: <original message>`, its `code` is the original
+`code`, and the original error is attached as `cause`.
+
+```js
+utils.createWriteStream(destination, null, true)
+	.on('error', err => {
+		// err.message: 's3://<bucket>/<key> upload failed: Access Denied', err.code: 'AccessDenied'
+	});
+```
+
+`createWriteArrayStream()` with `throwError` true emits the same error on the stream it
+returns, so listen for `'error'` on that stream; `cb` is still called once.
+
 ## createArrayWriteStream()
 writes json array to S3.
 
