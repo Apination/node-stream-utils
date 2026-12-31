@@ -60,6 +60,15 @@ stream.on('end', () => {
 });
 ```
 
+Listen for `'error'` on the returned stream. It is emitted once, and `'end'` is not, when the
+source cannot be read or when the file is cut short, that is when it ends inside an array, an
+object or a string. Treat the whole read as failed then: records can still follow the error
+when the reader was paused. The error of a file that is cut short names the address and the
+bytes read, never the content:
+`s3://<bucket>/<key> is not valid JSON (<n> bytes read): Unexpected end of JSON input`.
+
+An empty file means "no records": the stream ends with no records and no error.
+
 ## createWriteStream()
 writes stream to S3.
 
@@ -115,6 +124,9 @@ writes json array to S3.
 
 ```js
 utils.createReadArrayStream(TEST_DATA_SRC)
+	.on('error', err => {
+		// the read failed: no object is created and the upload callback is not called
+	})
 	.pipe(utils.createWriteArrayStream(TEST_DATA_SRC + '.out.json', (err, data) => {
 		expect(err).to.not.exist;
 		expect(data).to.be.an('Object');
