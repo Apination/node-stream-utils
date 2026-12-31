@@ -142,7 +142,7 @@ exports.createReadArrayStream = function createReadArrayStream(source) {
 
 	let isSourceReleased = false;
 
-	// The AWS SDK keeps emitting on a stream that is already destroyed, for example when its request times out later.
+	// The AWS SDK can emit a second error for one failure, and errors on a stream that is already destroyed.
 	const failRecordStream = error => {
 		if (!isSourceReleased) recordStream.emit('error', error);
 	};

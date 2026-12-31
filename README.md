@@ -125,7 +125,7 @@ writes json array to S3.
 ```js
 utils.createReadArrayStream(TEST_DATA_SRC)
 	.on('error', err => {
-		// the source could not be read to its end, so nothing is written
+		// the read failed: no object is created and the upload callback is not called
 	})
 	.pipe(utils.createWriteArrayStream(TEST_DATA_SRC + '.out.json', (err, data) => {
 		expect(err).to.not.exist;

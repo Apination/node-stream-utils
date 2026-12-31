@@ -15,6 +15,16 @@ const originalS3 = aws.S3;
 
 const waitForPendingEvents = () => new Promise(resolve => setTimeout(resolve, 20));
 
+const waitForReadingToStop = async fileStream => {
+	let bytesReadBefore;
+
+	do {
+		bytesReadBefore = fileStream.bytesRead;
+
+		await new Promise(resolve => setTimeout(resolve, 100));
+	} while (fileStream.bytesRead === 0 || fileStream.bytesRead !== bytesReadBefore);
+};
+
 /**
  * Collects what a record stream gives until its first 'end' or 'error', and any event late after it.
  */
@@ -314,7 +324,7 @@ describe('createReadArrayStream()', () => {
 
 			const reading = readToEnd(recordStream);
 
-			await waitForPendingEvents();
+			await waitForReadingToStop(fileStream);
 
 			expect(fileStream.bytesRead).to.be.below(fs.statSync(filePath).size / 2);
 
