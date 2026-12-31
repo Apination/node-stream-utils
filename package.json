@@ -29,6 +29,9 @@
   "devDependencies": {
     "aws-sdk": "^2.814.0",
     "chai": "^4.2.0",
-    "mocha": "^8.4.0"
+    "mocha": "^10.8.2"
+  },
+  "overrides": {
+    "serialize-javascript": "^7.1.7"
   }
 }
