@@ -60,6 +60,14 @@ stream.on('end', () => {
 });
 ```
 
+Listen for `'error'` on the returned stream. It is emitted, and `'end'` is not, when the
+source cannot be read or when the file is cut short, that is when it ends before its array is
+closed. The error of a file that is cut short names the address and the bytes read, never the
+content:
+`s3://<bucket>/<key> is not valid JSON (<n> bytes read): Unexpected end of JSON input`.
+
+An empty file means "no records": the stream ends with no records and no error.
+
 ## createWriteStream()
 writes stream to S3.
 

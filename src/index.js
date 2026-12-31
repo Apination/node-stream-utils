@@ -3,10 +3,13 @@
 const fs = require('fs');
 const aws = require('aws-sdk');
 const debug = require('debug')('apination:streams');
+const errorMonitor = require('events').errorMonitor;
 const PassThrough = require('stream').PassThrough;
 const JSONStream = require('JSONStream');
 const es = require('event-stream');
 const uuid = require('uuid');
+const createInvalidJsonError = require('./createInvalidJsonError');
+const createJsonEndCheck = require('./createJsonEndCheck');
 
 const RX_S3 = /^(?:s3:\/\/|https:\/\/s3.amazonaws.com\/)([^/]+)\/([^?]+)(?:\?offset=(\d+)&length=(\d+))?$/i;
 const RX_FILE = /^file:\/\/(.+)$/;
@@ -119,17 +122,39 @@ exports.getObjectSize = async function getObjectSize(url) {
 };
 
 /**
- * Creates an object read stream for a given url
- * @param	{string|any[]}	source	Remote source location in format "s3://..." or Array
+ * Creates an object read stream for a given url. A source that cannot be read, or that ends inside
+ * an array, an object or a string, gives an 'error' event on the returned stream and no 'end'; records
+ * read before that may already have been given. An empty source gives no records and no error. The
+ * source is destroyed when the returned stream fails or closes.
+ * @param	{string|{$src:string}|any[]}	source	Remote source location in format "s3://..." or Array
  * @return	{object}	Readable object stream
  */
 exports.createReadArrayStream = function createReadArrayStream(source) {
 	if (Array.isArray(source)) {
 		return es.readArray(source);
 	}
-	else {
-		return exports.createReadStream(source).pipe(JSONStream.parse('*'));
-	}
+
+	const sourceStream = exports.createReadStream(source);
+
+	const jsonEndCheck = createJsonEndCheck(source[OBJECT_SOURCE_KEY] || source);
+
+	const recordStream = JSONStream.parse('*');
+
+	const failRecordStream = error => recordStream.emit('error', error);
+
+	// Destroying the source also stops its 'end', so a failed or closed stream gets no second error from the check.
+	const releaseSource = () => sourceStream.destroy();
+
+	sourceStream.on('error', failRecordStream);
+
+	jsonEndCheck.on('error', failRecordStream);
+
+	// An 'error' listener here would hide the failure from a caller that has none; errorMonitor does not.
+	recordStream.once(errorMonitor, releaseSource);
+
+	recordStream.once('close', releaseSource);
+
+	return sourceStream.pipe(jsonEndCheck).pipe(recordStream);
 };
 
 /**
@@ -304,9 +329,9 @@ exports.loadJson = function loadJson(url) {
 				// The parser's message and the parser's error may quote the body, so neither goes into the rejection.
 				const positionMatch = RX_JSON_ERROR_POSITION.exec(parseError.message);
 
-				const detail = positionMatch ? `${parseError.name} at position ${positionMatch[1]}` : parseError.name;
+				const reason = positionMatch ? `${parseError.name} at position ${positionMatch[1]}` : parseError.name;
 
-				reject(new Error(`${url} is not valid JSON (${body.length} bytes read): ${detail}`));
+				reject(createInvalidJsonError(url, { bytesRead: body.length, reason }));
 			}
 		});
 	});
