@@ -123,9 +123,9 @@ exports.getObjectSize = async function getObjectSize(url) {
 
 /**
  * Creates an object read stream for a given url. A source that cannot be read, or that ends inside
- * an array, an object or a string, gives an 'error' event on the returned stream and no 'end'; records
- * read before that may already have been given. An empty source gives no records and no error. The
- * source is destroyed when the returned stream fails or closes.
+ * an array, an object or a string, gives one 'error' event on the returned stream and no 'end'. Records
+ * read before the failure may come before or, when the reader was paused, after that event. An empty
+ * source gives no records and no error.
  * @param	{string|{$src:string}|any[]}	source	Remote source location in format "s3://..." or Array
  * @return	{object}	Readable object stream
  */
@@ -140,10 +140,18 @@ exports.createReadArrayStream = function createReadArrayStream(source) {
 
 	const recordStream = JSONStream.parse('*');
 
-	const failRecordStream = error => recordStream.emit('error', error);
+	let isSourceReleased = false;
 
-	// Destroying the source also stops its 'end', so a failed or closed stream gets no second error from the check.
-	const releaseSource = () => sourceStream.destroy();
+	// The AWS SDK keeps emitting on a stream that is already destroyed, for example when its request times out later.
+	const failRecordStream = error => {
+		if (!isSourceReleased) recordStream.emit('error', error);
+	};
+
+	const releaseSource = () => {
+		isSourceReleased = true;
+
+		sourceStream.destroy();
+	};
 
 	sourceStream.on('error', failRecordStream);
 

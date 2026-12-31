@@ -141,6 +141,18 @@ describe('createReadArrayStream()', () => {
 			expectCutShort(outcome, { records: [{ id: 1 }], bytesRead: 14 });
 		});
 
+		it('should fail when a single object is cut after one of its values', async () => {
+			const outcome = await readFile('{"first":{"id":1},"second":true');
+
+			expectCutShort(outcome, { records: [{ id: 1 }, true], bytesRead: 31 });
+		});
+
+		it('should fail when it is cut inside a string that is split over many chunks', async () => {
+			const outcome = await readFileInSmallChunks('["a text longer than one chunk ]');
+
+			expectCutShort(outcome, { records: [], bytesRead: 32 });
+		});
+
 		it('should fail when a text with no array is cut inside a string', async () => {
 			const outcome = await readFile('"unterminated');
 
@@ -212,14 +224,16 @@ describe('createReadArrayStream()', () => {
 
 			sourceStream.emit('error', readFailure);
 
-			// The AWS SDK ends its stream after it emits this error.
+			expect(sourceStream.destroyed).to.equal(true);
+
+			// The AWS SDK ends its stream after it emits this error, and a read that times out gives a second one.
 			sourceStream.end();
+
+			sourceStream.emit('error', new Error('aborted'));
 
 			const outcome = await reading;
 
 			expect(outcome).to.deep.equal({ records: [{ id: 1 }], errors: [readFailure], endCount: 0 });
-
-			expect(sourceStream.destroyed).to.equal(true);
 		});
 
 		it('should throw a failure that the caller does not listen for', () => {
@@ -265,13 +279,16 @@ describe('createReadArrayStream()', () => {
 
 			await waitForPendingEvents();
 
+			expect(sourceStream.destroyed).to.equal(true);
+
 			sourceStream.end();
+
+			// The AWS SDK does not know that the reader stopped, so its request still times out.
+			sourceStream.emit('error', new Error('Connection timed out after 120000ms'));
 
 			await waitForPendingEvents();
 
 			expect(errors).to.deep.equal([]);
-
-			expect(sourceStream.destroyed).to.equal(true);
 		});
 
 		it('should wait while the reader is paused, then give every record', async () => {
